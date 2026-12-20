@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import {
   createTicket,
   getActiveTickets,
+  getCompletedTicketsReport,
   getTicketsByEmail,
   updateTicket,
   type CreateTicketInput,
@@ -43,6 +44,19 @@ export async function getMyTicketsHandler(
     success: true,
     message: "Tickets fetched successfully",
     tickets,
+  });
+}
+
+export async function getCompletedTicketsMonthlyHandler(
+  _req: Request,
+  res: Response
+): Promise<void> {
+  const report = await getCompletedTicketsReport();
+  res.status(200).json({
+    success: true,
+    message: "Completed tickets report fetched successfully",
+    count: report.monthlyCount,
+    tickets: report.tickets,
   });
 }
 

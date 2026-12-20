@@ -559,3 +559,136 @@ describe("PATCH /create-ticket", () => {
     assert.equal(reopenRes.status, 400);
   });
 });
+
+describe("GET /reports/completed", () => {
+  let server: http.Server;
+  let baseUrl: string;
+  let lastCountFilter: Record<string, unknown> | null = null;
+  let lastFindFilter: Record<string, unknown> | null = null;
+  let lastSort: Record<string, unknown> | null = null;
+
+  const originalCountDocuments = Ticket.countDocuments;
+  const originalFind = Ticket.find;
+
+  before(async () => {
+    const now = new Date();
+    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 15);
+    const docs = [
+      {
+        _id: new mongoose.Types.ObjectId(),
+        name: "Jane Doe",
+        email: "jane@example.com",
+        problemDescription: "Old ticket resolved this month",
+        assignedTo: "Priya Deshmukh",
+        status: "resolved" as const,
+        completedAt: now,
+        createdAt: lastMonth,
+        updatedAt: now,
+      },
+      {
+        _id: new mongoose.Types.ObjectId(),
+        name: "John Smith",
+        email: "john@example.com",
+        problemDescription: "Resolved last month",
+        assignedTo: "Rohan Kulkarni",
+        status: "resolved" as const,
+        completedAt: lastMonth,
+        createdAt: lastMonth,
+        updatedAt: lastMonth,
+      },
+      {
+        _id: new mongoose.Types.ObjectId(),
+        name: "Active User",
+        email: "active@example.com",
+        problemDescription: "Still pending",
+        assignedTo: null,
+        status: "pending" as const,
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+
+    Ticket.countDocuments = (async (filter: {
+      status?: string;
+      completedAt?: { $gte: Date; $lt: Date };
+    }) => {
+      lastCountFilter = filter;
+      return docs.filter(
+        (doc) =>
+          doc.status === filter.status &&
+          doc.completedAt !== null &&
+          filter.completedAt !== undefined &&
+          doc.completedAt >= filter.completedAt.$gte &&
+          doc.completedAt < filter.completedAt.$lt
+      ).length;
+    }) as unknown as typeof Ticket.countDocuments;
+
+    Ticket.find = ((filter: { status?: string }) => {
+      lastFindFilter = filter;
+      const matched = docs.filter((doc) => doc.status === filter.status);
+      return {
+        sort: async (sortSpec: Record<string, unknown>) => {
+          lastSort = sortSpec;
+          return matched;
+        },
+      };
+    }) as unknown as typeof Ticket.find;
+
+    const app = createApp();
+    server = app.listen(0);
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Unexpected server address");
+    }
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  });
+
+  after(async () => {
+    Ticket.countDocuments = originalCountDocuments;
+    Ticket.find = originalFind;
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+  });
+
+  function adminCookie(): string {
+    const token = signAccessToken({
+      id: "admin-1",
+      email: "admin@company.xyz",
+      role: "admin",
+    });
+    return `${ACCESS_TOKEN_COOKIE}=${token}`;
+  }
+
+  it("rejects unauthenticated requests", async () => {
+    const res = await fetch(`${baseUrl}/reports/completed`);
+    assert.equal(res.status, 401);
+  });
+
+  it("counts tickets resolved this month by completedAt and lists all resolved tickets", async () => {
+    const res = await fetch(`${baseUrl}/reports/completed`, {
+      headers: { cookie: adminCookie() },
+    });
+    assert.equal(res.status, 200);
+
+    assert.equal(lastCountFilter?.status, "resolved");
+    assert.ok(lastCountFilter?.completedAt);
+    assert.equal("createdAt" in (lastCountFilter ?? {}), false);
+    assert.deepEqual(lastFindFilter, { status: "resolved" });
+    assert.deepEqual(lastSort, { completedAt: -1, updatedAt: -1 });
+
+    const body = (await res.json()) as {
+      success: boolean;
+      message: string;
+      count: number;
+      tickets: Array<Record<string, unknown>>;
+    };
+    assert.equal(body.success, true);
+    assert.equal(body.count, 1);
+    assert.equal(body.tickets.length, 2);
+    assert.equal(body.tickets[0]?.status, "resolved");
+    assert.equal(body.tickets[1]?.status, "resolved");
+  });
+});

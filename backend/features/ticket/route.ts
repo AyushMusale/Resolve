@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireAdmin, requireAuth } from "../auth/middleware.js";
 import {
   createTicketHandler,
+  getCompletedTicketsMonthlyHandler,
   getMyTicketsHandler,
   getTicketsHandler,
   updateTicketHandler,
@@ -24,5 +25,6 @@ ticketRouter.patch(
 );
 ticketRouter.get("/tickets", requireAuth, requireAdmin, getTicketsHandler);
 ticketRouter.get("/mytickets", validateMyTicketsQuery, getMyTicketsHandler);
+ticketRouter.get("/reports/completed", requireAuth, requireAdmin, getCompletedTicketsMonthlyHandler);
 
 export default ticketRouter;

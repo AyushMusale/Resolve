@@ -230,9 +230,11 @@ export function TicketDetailsModal({
             </dd>
           </div>
           <div className="flex flex-col gap-0.5">
-            <dt className="text-xs text-ink-muted">Created</dt>
+            <dt className="text-xs text-ink-muted">
+              {ticket.completedAt ? 'Resolved at' : 'Created'}
+            </dt>
             <dd className="font-mono text-xs text-ink-secondary tabular-nums">
-              {formatTicketDate(ticket.createdAt)}
+              {formatTicketDate(ticket.completedAt ?? ticket.createdAt)}
             </dd>
           </div>
           <div className="flex flex-col gap-0.5">
@@ -248,7 +250,8 @@ export function TicketDetailsModal({
           </p>
         </div>
 
-        <form onSubmit={handleAssignSubmit} className="flex flex-col gap-3">
+        {ticket.status !== 'resolved' && (
+          <form onSubmit={handleAssignSubmit} className="flex flex-col gap-3">
           <label
             htmlFor="detail-assigned-to"
             className="text-sm font-medium text-ink"
@@ -391,6 +394,7 @@ export function TicketDetailsModal({
             </button>
           </div>
         </form>
+        )}
 
         {displayError && (
           <p

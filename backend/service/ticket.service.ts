@@ -85,6 +85,33 @@ export async function getTicketsByEmail(email: string): Promise<TicketPublic[]> 
   return tickets.map(toTicketPublic);
 }
 
+export interface CompletedTicketsReport {
+  monthlyCount: number;
+  tickets: TicketPublic[];
+}
+
+export async function getCompletedTicketsReport(): Promise<CompletedTicketsReport> {
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+
+  const [monthlyCount, tickets] = await Promise.all([
+    Ticket.countDocuments({
+      status: "resolved",
+      completedAt: {
+        $gte: startOfMonth,
+        $lt: startOfNextMonth,
+      },
+    }),
+    Ticket.find({ status: "resolved" }).sort({ completedAt: -1, updatedAt: -1 }),
+  ]);
+
+  return {
+    monthlyCount,
+    tickets: tickets.map(toTicketPublic),
+  };
+}
+
 export async function updateTicket(input: UpdateTicketInput): Promise<TicketPublic> {
   const ticket = await Ticket.findById(input.id);
   if (!ticket) {
