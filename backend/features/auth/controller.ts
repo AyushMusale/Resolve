@@ -33,7 +33,11 @@ export async function login(req: Request, res: Response): Promise<void> {
   const session = await loginAdmin({ email, password });
 
   setAuthCookies(res, session.accessToken, session.refreshToken);
-  res.status(200).json({ admin: session.admin });
+  res.status(200).json({
+    success: true,
+    message: "Login successful",
+    admin: session.admin,
+  });
 }
 
 export async function refresh(req: Request, res: Response): Promise<void> {
@@ -46,7 +50,11 @@ export async function refresh(req: Request, res: Response): Promise<void> {
   try {
     const session = await refreshAdminSession(refreshToken);
     setAuthCookies(res, session.accessToken, session.refreshToken);
-    res.status(200).json({ admin: session.admin });
+    res.status(200).json({
+      success: true,
+      message: "Session refreshed",
+      admin: session.admin,
+    });
   } catch (error) {
     clearAuthCookies(res);
     throw error;
@@ -57,7 +65,10 @@ export async function logout(req: Request, res: Response): Promise<void> {
   const refreshToken = req.cookies?.[REFRESH_TOKEN_COOKIE];
   await logoutAdmin(typeof refreshToken === "string" ? refreshToken : undefined);
   clearAuthCookies(res);
-  res.status(200).json({ message: "Logged out successfully" });
+  res.status(200).json({
+    success: true,
+    message: "Logged out successfully",
+  });
 }
 
 export async function me(req: Request, res: Response): Promise<void> {
@@ -65,5 +76,9 @@ export async function me(req: Request, res: Response): Promise<void> {
     throw new AppError(401, "Authentication required", "UNAUTHORIZED");
   }
   const admin = await getAdminProfile(req.admin.id);
-  res.status(200).json({ admin });
+  res.status(200).json({
+    success: true,
+    message: "Admin profile fetched",
+    admin,
+  });
 }

@@ -22,7 +22,11 @@ export function createApp() {
   app.use(cookieParser());
 
   app.get("/api/health", (_req, res) => {
-    res.status(200).json({ status: "ok" });
+    res.status(200).json({
+      success: true,
+      message: "Server is healthy",
+      status: "ok",
+    });
   });
 
   app.use("/api/auth", authRouter);
@@ -36,9 +40,10 @@ export function createApp() {
     (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
       if (err instanceof AppError) {
         res.status(err.statusCode).json({
+          success: false,
+          message: err.message,
           error: {
             code: err.code,
-            message: err.message,
           },
         });
         return;
@@ -51,9 +56,10 @@ export function createApp() {
         err.type === "entity.parse.failed"
       ) {
         res.status(400).json({
+          success: false,
+          message: "Malformed JSON request body",
           error: {
             code: "INVALID_JSON",
-            message: "Malformed JSON request body",
           },
         });
         return;
@@ -61,9 +67,10 @@ export function createApp() {
 
       console.error("Unhandled server error:", err);
       res.status(500).json({
+        success: false,
+        message: "Internal server error",
         error: {
           code: "INTERNAL_SERVER_ERROR",
-          message: "Internal server error",
         },
       });
     }

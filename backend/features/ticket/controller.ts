@@ -10,5 +10,9 @@ export async function createTicketHandler(
 ): Promise<void> {
   const { name, email, problemDescription } = req.body as CreateTicketInput;
   const ticket = await createTicket({ name, email, problemDescription });
-  res.status(201).json({ ticket });
+  res.status(201).json({
+    success: true,
+    message: "Ticket created successfully",
+    ticket,
+  });
 }
