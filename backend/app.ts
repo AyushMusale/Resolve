@@ -6,6 +6,7 @@ import express, {
   type Response,
 } from "express";
 import authRouter from "./features/auth/route.js";
+import employeeRouter from "./features/employee/route.js";
 import ticketRouter from "./features/ticket/route.js";
 import { AppError } from "./service/error.service.js";
 
@@ -30,6 +31,7 @@ export function createApp() {
   });
 
   app.use("/api/auth", authRouter);
+  app.use("/", employeeRouter);
   app.use("/", ticketRouter);
 
   app.use((_req, _res, next) => {

@@ -263,3 +263,299 @@ describe("GET /tickets", () => {
     );
   });
 });
+
+describe("GET /mytickets", () => {
+  let server: http.Server;
+  let baseUrl: string;
+  let lastFilter: Record<string, unknown> | null = null;
+  let lastSort: Record<string, unknown> | null = null;
+
+  const originalFind = Ticket.find;
+
+  before(async () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    const docs = [
+      {
+        _id: new mongoose.Types.ObjectId(),
+        name: "Jane Doe",
+        email: "jane@example.com",
+        problemDescription: "VPN fails to connect",
+        assignedTo: null,
+        status: "pending" as const,
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        _id: new mongoose.Types.ObjectId(),
+        name: "Jane Doe",
+        email: "jane@example.com",
+        problemDescription: "Laptop battery issue",
+        assignedTo: "admin@company.xyz",
+        status: "resolved" as const,
+        completedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        _id: new mongoose.Types.ObjectId(),
+        name: "John Smith",
+        email: "john@example.com",
+        problemDescription: "Printer jam",
+        assignedTo: "admin@company.xyz",
+        status: "assigned" as const,
+        completedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+
+    Ticket.find = ((filter: { email?: string }) => {
+      lastFilter = filter;
+      const matched = docs.filter((doc) => doc.email === filter.email);
+      return {
+        sort: async (sortSpec: Record<string, unknown>) => {
+          lastSort = sortSpec;
+          return matched;
+        },
+      };
+    }) as unknown as typeof Ticket.find;
+
+    const app = createApp();
+    server = app.listen(0);
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Unexpected server address");
+    }
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  });
+
+  after(async () => {
+    Ticket.find = originalFind;
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+  });
+
+  it("rejects missing, invalid, or duplicate email query params", async () => {
+    for (const query of [
+      "",
+      "?email=",
+      "?email=not-an-email",
+      "?email=jane@example.com&email=john@example.com",
+    ]) {
+      const res = await fetch(`${baseUrl}/mytickets${query}`);
+      assert.equal(res.status, 400);
+      const body = (await res.json()) as { success: boolean; message: string };
+      assert.equal(body.success, false);
+      assert.equal(typeof body.message, "string");
+    }
+  });
+
+  it("returns all tickets for the normalized email regardless of status", async () => {
+    const res = await fetch(
+      `${baseUrl}/mytickets?email=${encodeURIComponent("  JANE@Example.com  ")}`
+    );
+    assert.equal(res.status, 200);
+
+    assert.deepEqual(lastFilter, { email: "jane@example.com" });
+    assert.deepEqual(lastSort, { createdAt: -1 });
+
+    const body = (await res.json()) as {
+      success: boolean;
+      message: string;
+      tickets: Array<Record<string, unknown>>;
+    };
+    assert.equal(body.success, true);
+    assert.equal(body.message, "Tickets fetched successfully");
+    assert.equal(body.tickets.length, 2);
+    assert.deepEqual(
+      body.tickets.map((t) => t.status),
+      ["pending", "resolved"]
+    );
+  });
+});
+
+describe("PATCH /create-ticket", () => {
+  let server: http.Server;
+  let baseUrl: string;
+  let docs: Map<
+    string,
+    TicketRecord & {
+      _id: mongoose.Types.ObjectId;
+      save: () => Promise<unknown>;
+    }
+  >;
+
+  const originalFindById = Ticket.findById;
+
+  before(async () => {
+    docs = new Map();
+    const pendingId = new mongoose.Types.ObjectId();
+    const now = new Date("2026-12-20T12:00:00.000Z");
+
+    const makeDoc = (
+      id: mongoose.Types.ObjectId,
+      status: TicketRecord["status"],
+      assignedTo: string | null,
+      completedAt: Date | null = null
+    ) => {
+      const doc = {
+        _id: id,
+        name: "Jane Doe",
+        email: "jane@example.com",
+        problemDescription: "VPN fails to connect",
+        assignedTo,
+        status,
+        completedAt,
+        createdAt: now,
+        updatedAt: now,
+        async save() {
+          doc.updatedAt = new Date();
+          return doc;
+        },
+      };
+      return doc;
+    };
+
+    docs.set(pendingId.toString(), makeDoc(pendingId, "pending", null));
+
+    Ticket.findById = (async (id: string) =>
+      docs.get(id) ?? null) as unknown as typeof Ticket.findById;
+
+    const app = createApp();
+    server = app.listen(0);
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("Unexpected server address");
+    }
+    baseUrl = `http://127.0.0.1:${address.port}`;
+  });
+
+  after(async () => {
+    Ticket.findById = originalFindById;
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+  });
+
+  function adminCookie(): string {
+    const token = signAccessToken({
+      id: "admin-1",
+      email: "admin@company.xyz",
+      role: "admin",
+    });
+    return `${ACCESS_TOKEN_COOKIE}=${token}`;
+  }
+
+  it("rejects unauthenticated requests", async () => {
+    const res = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        id: new mongoose.Types.ObjectId().toString(),
+        assignedTo: "Alice",
+      }),
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it("validates id, update fields, and missing tickets", async () => {
+    const validId = [...docs.keys()][0]!;
+
+    const badId = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({ id: "not-an-id", assignedTo: "Alice" }),
+    });
+    assert.equal(badId.status, 400);
+
+    const emptyUpdate = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({ id: validId }),
+    });
+    assert.equal(emptyUpdate.status, 400);
+
+    const assignWithoutName = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({ id: validId, status: "assigned" }),
+    });
+    assert.equal(assignWithoutName.status, 400);
+
+    const skipToResolved = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({ id: validId, status: "resolved" }),
+    });
+    assert.equal(skipToResolved.status, 400);
+
+    const notFound = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({
+        id: new mongoose.Types.ObjectId().toString(),
+        assignedTo: "Alice",
+      }),
+    });
+    assert.equal(notFound.status, 404);
+  });
+
+  it("assigns a pending ticket (auto-promoting to assigned) and then resolves it", async () => {
+    const ticketId = [...docs.keys()][0]!;
+
+    const assignRes = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({
+        id: ticketId,
+        assignedTo: "  Alice  ",
+        name: "Hacked Name",
+        email: "hacked@evil.com",
+      }),
+    });
+    assert.equal(assignRes.status, 200);
+    const assignBody = (await assignRes.json()) as {
+      success: boolean;
+      message: string;
+      ticket: Record<string, unknown>;
+    };
+    assert.equal(assignBody.success, true);
+    assert.equal(assignBody.message, "Ticket updated successfully");
+    assert.equal(assignBody.ticket.assignedTo, "Alice");
+    assert.equal(assignBody.ticket.status, "assigned");
+    assert.equal(assignBody.ticket.name, "Jane Doe");
+    assert.equal(assignBody.ticket.email, "jane@example.com");
+
+    const clearAssignee = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({ id: ticketId, assignedTo: null }),
+    });
+    assert.equal(clearAssignee.status, 400);
+
+    const resolveRes = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({ id: ticketId, status: "resolved" }),
+    });
+    assert.equal(resolveRes.status, 200);
+    const resolveBody = (await resolveRes.json()) as {
+      success: boolean;
+      ticket: Record<string, unknown>;
+    };
+    assert.equal(resolveBody.success, true);
+    assert.equal(resolveBody.ticket.status, "resolved");
+    assert.equal(typeof resolveBody.ticket.completedAt, "string");
+
+    const reopenRes = await fetch(`${baseUrl}/create-ticket`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: adminCookie() },
+      body: JSON.stringify({ id: ticketId, status: "assigned" }),
+    });
+    assert.equal(reopenRes.status, 400);
+  });
+});
