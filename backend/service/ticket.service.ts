@@ -45,3 +45,11 @@ export async function createTicket(input: CreateTicketInput): Promise<TicketPubl
 
   return toTicketPublic(ticket);
 }
+
+export async function getActiveTickets(): Promise<TicketPublic[]> {
+  const tickets = await Ticket.find({
+    status: { $in: ["pending", "assigned"] },
+  }).sort({ createdAt: -1 });
+
+  return tickets.map(toTicketPublic);
+}

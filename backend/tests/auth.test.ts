@@ -3,7 +3,6 @@ import http from "node:http";
 import { after, before, describe, it } from "node:test";
 import mongoose from "mongoose";
 import { createApp } from "../app.js";
-import { resetEnvCache } from "../config/env.js";
 import { Admin } from "../models/admin.model.js";
 import { isAllowedAdminEmail } from "../service/auth.service.js";
 import { hashPassword, verifyPassword } from "../service/password.service.js";
@@ -20,7 +19,7 @@ import {
 } from "../service/token.service.js";
 
 process.env.NODE_ENV = "test";
-process.env.PORT = "0";
+process.env.PORT = "5001";
 process.env.CLIENT_ORIGIN = "http://localhost:5173";
 process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/resolve-test";
 process.env.JWT_ACCESS_SECRET = "test-access-secret-key-at-least-32-chars!!";
@@ -28,7 +27,6 @@ process.env.JWT_REFRESH_SECRET = "test-refresh-secret-key-at-least-32-chars!";
 process.env.JWT_ACCESS_EXPIRES_IN = "15m";
 process.env.JWT_REFRESH_EXPIRES_IN = "7d";
 process.env.ADMIN_EMAIL_DOMAIN = "@company.xyz";
-resetEnvCache();
 
 interface MockAdminState {
   _id: mongoose.Types.ObjectId;
@@ -154,7 +152,11 @@ describe("Auth HTTP API", () => {
   it("responds to GET /api/health", async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { status: "ok" });
+    assert.deepEqual(await res.json(), {
+      success: true,
+      message: "Server is healthy",
+      status: "ok",
+    });
   });
 
   it("rejects malformed input, invalid domains, and bad credentials", async () => {
@@ -164,6 +166,12 @@ describe("Auth HTTP API", () => {
       body: JSON.stringify({ email: "not-an-email", password: "x" }),
     });
     assert.equal(badFormat.status, 400);
+    const badFormatBody = (await badFormat.json()) as {
+      success: boolean;
+      message: string;
+    };
+    assert.equal(badFormatBody.success, false);
+    assert.equal(typeof badFormatBody.message, "string");
 
     const wrongDomain = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
@@ -214,7 +222,13 @@ describe("Auth HTTP API", () => {
     });
     assert.equal(loginRes.status, 200);
 
-    const loginBody = (await loginRes.json()) as { admin: Record<string, unknown> };
+    const loginBody = (await loginRes.json()) as {
+      success: boolean;
+      message: string;
+      admin: Record<string, unknown>;
+    };
+    assert.equal(loginBody.success, true);
+    assert.equal(typeof loginBody.message, "string");
     assert.equal(loginBody.admin.email, "admin@company.xyz");
     assert.equal(loginBody.admin.role, "admin");
     assert.equal("passwordHash" in loginBody.admin, false);
@@ -246,7 +260,13 @@ describe("Auth HTTP API", () => {
       headers: { cookie: `${ACCESS_TOKEN_COOKIE}=${accessToken1}` },
     });
     assert.equal(meRes.status, 200);
-    const meBody = (await meRes.json()) as { admin: Record<string, unknown> };
+    const meBody = (await meRes.json()) as {
+      success: boolean;
+      message: string;
+      admin: Record<string, unknown>;
+    };
+    assert.equal(meBody.success, true);
+    assert.equal(typeof meBody.message, "string");
     assert.equal(meBody.admin.email, "admin@company.xyz");
 
     const refreshRes = await fetch(`${baseUrl}/api/auth/refresh`, {
@@ -286,6 +306,12 @@ describe("Auth HTTP API", () => {
       headers: { cookie: `${REFRESH_TOKEN_COOKIE}=${refreshToken3}` },
     });
     assert.equal(logoutRes.status, 200);
+    const logoutBody = (await logoutRes.json()) as {
+      success: boolean;
+      message: string;
+    };
+    assert.equal(logoutBody.success, true);
+    assert.equal(logoutBody.message, "Logged out successfully");
     assert.equal(mockAdmin.refreshTokenHash, null);
     const logoutCookies = parseSetCookies(logoutRes);
     assert.equal(logoutCookies[ACCESS_TOKEN_COOKIE], "");
