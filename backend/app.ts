@@ -1,0 +1,73 @@
+import cookieParser from "cookie-parser";
+import cors from "cors";
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
+import { getEnv } from "./config/env.js";
+import authRouter from "./features/auth/route.js";
+import { AppError } from "./service/error.service.js";
+
+export function createApp() {
+  const env = getEnv();
+  const app = express();
+
+  app.use(
+    cors({
+      origin: env.CLIENT_ORIGIN,
+      credentials: true,
+    })
+  );
+  app.use(express.json({ limit: "16kb" }));
+  app.use(cookieParser());
+
+  app.get("/api/health", (_req, res) => {
+    res.status(200).json({ status: "ok" });
+  });
+
+  app.use("/api/auth", authRouter);
+
+  app.use((_req, _res, next) => {
+    next(new AppError(404, "Route not found", "NOT_FOUND"));
+  });
+
+  app.use(
+    (err: unknown, _req: Request, res: Response, _next: NextFunction): void => {
+      if (err instanceof AppError) {
+        res.status(err.statusCode).json({
+          error: {
+            code: err.code,
+            message: err.message,
+          },
+        });
+        return;
+      }
+
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "type" in err &&
+        err.type === "entity.parse.failed"
+      ) {
+        res.status(400).json({
+          error: {
+            code: "INVALID_JSON",
+            message: "Malformed JSON request body",
+          },
+        });
+        return;
+      }
+
+      console.error("Unhandled server error:", err);
+      res.status(500).json({
+        error: {
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Internal server error",
+        },
+      });
+    }
+  );
+
+  return app;
+}
