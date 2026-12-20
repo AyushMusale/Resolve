@@ -1,6 +1,6 @@
 import mongoose, { type Document, type Model } from "mongoose";
 
-export const TICKET_STATUSES = ["pending", "assigned", "complete"] as const;
+export const TICKET_STATUSES = ["pending", "assigned", "resolved"] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
 export interface TicketRecord {

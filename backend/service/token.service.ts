@@ -1,9 +1,16 @@
 import crypto from "node:crypto";
 import type { CookieOptions } from "express";
 import jwt, { type SignOptions } from "jsonwebtoken";
-import { getEnv } from "../config/env.js";
 import type { AdminRole } from "../models/admin.model.js";
 import { AppError } from "./error.service.js";
+
+function getRequiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} is required`);
+  }
+  return value;
+}
 
 export const ACCESS_TOKEN_COOKIE = "accessToken";
 export const REFRESH_TOKEN_COOKIE = "refreshToken";
@@ -41,15 +48,14 @@ export function signAccessToken(user: {
   email: string;
   role: AdminRole;
 }): string {
-  const env = getEnv();
   const payload: AuthTokenPayload = {
     sub: user.id,
     email: user.email,
     role: user.role,
     type: "access",
   };
-  return jwt.sign(payload, env.JWT_ACCESS_SECRET, {
-    expiresIn: env.JWT_ACCESS_EXPIRES_IN as SignOptions["expiresIn"],
+  return jwt.sign(payload, getRequiredEnv("JWT_ACCESS_SECRET"), {
+    expiresIn: (process.env.JWT_ACCESS_EXPIRES_IN || "15m") as SignOptions["expiresIn"],
   });
 }
 
@@ -58,15 +64,14 @@ export function signRefreshToken(user: {
   email: string;
   role: AdminRole;
 }): string {
-  const env = getEnv();
   const payload: AuthTokenPayload = {
     sub: user.id,
     email: user.email,
     role: user.role,
     type: "refresh",
   };
-  return jwt.sign(payload, env.JWT_REFRESH_SECRET, {
-    expiresIn: env.JWT_REFRESH_EXPIRES_IN as SignOptions["expiresIn"],
+  return jwt.sign(payload, getRequiredEnv("JWT_REFRESH_SECRET"), {
+    expiresIn: (process.env.JWT_REFRESH_EXPIRES_IN || "7d") as SignOptions["expiresIn"],
     jwtid: crypto.randomUUID(),
   });
 }
@@ -92,7 +97,7 @@ function verifyToken(
       throw new AppError(401, "Invalid authentication token", "INVALID_TOKEN");
     }
 
-    return { sub, email, role, type };
+    return { sub, email, role, type: expectedType };
   } catch (error) {
     if (error instanceof AppError) {
       throw error;
@@ -105,11 +110,11 @@ function verifyToken(
 }
 
 export function verifyAccessToken(token: string): AuthTokenPayload {
-  return verifyToken(token, getEnv().JWT_ACCESS_SECRET, "access");
+  return verifyToken(token, getRequiredEnv("JWT_ACCESS_SECRET"), "access");
 }
 
 export function verifyRefreshToken(token: string): AuthTokenPayload {
-  return verifyToken(token, getEnv().JWT_REFRESH_SECRET, "refresh");
+  return verifyToken(token, getRequiredEnv("JWT_REFRESH_SECRET"), "refresh");
 }
 
 export function hashToken(token: string): string {
@@ -129,32 +134,29 @@ export function hashesMatch(token: string, storedHash: string | null): boolean {
 }
 
 export function getAccessCookieOptions(): CookieOptions {
-  const env = getEnv();
   return {
     httpOnly: true,
-    secure: env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/",
-    maxAge: parseDurationToMs(env.JWT_ACCESS_EXPIRES_IN),
+    maxAge: parseDurationToMs(process.env.JWT_ACCESS_EXPIRES_IN || "15m"),
   };
 }
 
 export function getRefreshCookieOptions(): CookieOptions {
-  const env = getEnv();
   return {
     httpOnly: true,
-    secure: env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path: "/api/auth",
-    maxAge: parseDurationToMs(env.JWT_REFRESH_EXPIRES_IN),
+    maxAge: parseDurationToMs(process.env.JWT_REFRESH_EXPIRES_IN || "7d"),
   };
 }
 
 export function getClearCookieOptions(path: string): CookieOptions {
-  const env = getEnv();
   return {
     httpOnly: true,
-    secure: env.NODE_ENV === "production",
+    secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
     path,
   };

@@ -1,15 +1,16 @@
 import "dotenv/config";
 import { z } from "zod";
-import { getEnv } from "../config/env.js";
 import { connectDatabase, disconnectDatabase } from "../db/connect.js";
 import { Admin } from "../models/admin.model.js";
 import {
+  getAdminEmailDomain,
   isAllowedAdminEmail,
   normalizeEmail,
 } from "../service/auth.service.js";
 import { hashPassword } from "../service/password.service.js";
 
 const seedSchema = z.object({
+  MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
   SEED_ADMIN_EMAIL: z.string().email("SEED_ADMIN_EMAIL must be a valid email"),
   SEED_ADMIN_PASSWORD: z
     .string()
@@ -17,7 +18,6 @@ const seedSchema = z.object({
 });
 
 async function seedAdmin(): Promise<void> {
-  const env = getEnv();
   const parsed = seedSchema.safeParse(process.env);
   if (!parsed.success) {
     const details = parsed.error.issues
@@ -26,14 +26,13 @@ async function seedAdmin(): Promise<void> {
     throw new Error(`Invalid seed configuration: ${details}`);
   }
 
+  const adminDomain = getAdminEmailDomain();
   const email = normalizeEmail(parsed.data.SEED_ADMIN_EMAIL);
-  if (!isAllowedAdminEmail(email, env.ADMIN_EMAIL_DOMAIN)) {
-    throw new Error(
-      `SEED_ADMIN_EMAIL must belong to ${env.ADMIN_EMAIL_DOMAIN}`
-    );
+  if (!isAllowedAdminEmail(email, adminDomain)) {
+    throw new Error(`SEED_ADMIN_EMAIL must belong to ${adminDomain}`);
   }
 
-  await connectDatabase(env.MONGODB_URI);
+  await connectDatabase(parsed.data.MONGODB_URI);
 
   const passwordHash = await hashPassword(parsed.data.SEED_ADMIN_PASSWORD);
   const existing = await Admin.findOne({ email });

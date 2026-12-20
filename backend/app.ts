@@ -5,17 +5,16 @@ import express, {
   type Request,
   type Response,
 } from "express";
-import { getEnv } from "./config/env.js";
 import authRouter from "./features/auth/route.js";
+import ticketRouter from "./features/ticket/route.js";
 import { AppError } from "./service/error.service.js";
 
 export function createApp() {
-  const env = getEnv();
   const app = express();
 
   app.use(
     cors({
-      origin: env.CLIENT_ORIGIN,
+      origin: process.env.CLIENT_ORIGIN || "http://localhost:5173",
       credentials: true,
     })
   );
@@ -27,6 +26,7 @@ export function createApp() {
   });
 
   app.use("/api/auth", authRouter);
+  app.use("/", ticketRouter);
 
   app.use((_req, _res, next) => {
     next(new AppError(404, "Route not found", "NOT_FOUND"));

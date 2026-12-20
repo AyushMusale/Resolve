@@ -1,8 +1,8 @@
 import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
-import { getEnv } from "../../config/env.js";
 import type { AdminRole } from "../../models/admin.model.js";
 import {
+  getAdminEmailDomain,
   isAllowedAdminEmail,
   normalizeEmail,
 } from "../../service/auth.service.js";
@@ -48,7 +48,7 @@ export function validateLoginBody(
     next(
       new AppError(
         403,
-        `Email must belong to the ${getEnv().ADMIN_EMAIL_DOMAIN} domain`,
+        `Email must belong to the ${getAdminEmailDomain()} domain`,
         "INVALID_ADMIN_DOMAIN"
       )
     );

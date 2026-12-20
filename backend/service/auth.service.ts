@@ -1,4 +1,3 @@
-import { getEnv } from "../config/env.js";
 import {
   Admin,
   toAdminPublic,
@@ -20,14 +19,16 @@ export interface AuthSessionResult {
   refreshToken: string;
 }
 
+export function getAdminEmailDomain(): string {
+  return (process.env.ADMIN_EMAIL_DOMAIN || "@company.xyz").trim().toLowerCase();
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
 export function isAllowedAdminEmail(email: string, domain?: string): boolean {
-  const allowedDomain = (domain ?? getEnv().ADMIN_EMAIL_DOMAIN)
-    .trim()
-    .toLowerCase();
+  const allowedDomain = (domain ?? getAdminEmailDomain()).trim().toLowerCase();
   const normalized = normalizeEmail(email);
   return normalized.endsWith(allowedDomain) && normalized.length > allowedDomain.length;
 }
@@ -41,7 +42,7 @@ export async function loginAdmin(input: {
   if (!isAllowedAdminEmail(email)) {
     throw new AppError(
       403,
-      `Email must belong to the ${getEnv().ADMIN_EMAIL_DOMAIN} domain`,
+      `Email must belong to the ${getAdminEmailDomain()} domain`,
       "INVALID_ADMIN_DOMAIN"
     );
   }
